@@ -3,6 +3,7 @@ import { authenticate } from "../middleware/auth.js";
 import { requireRole } from "../middleware/roles.js";
 import {
     getMyChildren, getChildProgress, getChildReports,
+    getMyPayments,
     getParentDashboard,
 } from "../controllers/parent.controller.js";
 
@@ -20,5 +21,8 @@ router.get("/children/:studentId/progress", getChildProgress);
 
 // Reports
 router.get("/reports", getChildReports);
+
+// Payments
+router.get("/payments", getMyPayments);
 
 export default router;

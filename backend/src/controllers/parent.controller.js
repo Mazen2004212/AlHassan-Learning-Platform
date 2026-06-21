@@ -86,6 +86,19 @@ export async function getChildReports(req, res, next) {
 }
 
 // ─── PARENT DASHBOARD ─────────────────────────────────────────
+export async function getMyPayments(req, res, next) {
+    try {
+        const payments = await prisma.payment.findMany({
+            where: { userId: req.user.id },
+            include: { course: { select: { title: true } } },
+            orderBy: { createdAt: "desc" },
+        });
+        return res.json({ payments });
+    } catch (err) {
+        next(err);
+    }
+}
+
 export async function getParentDashboard(req, res, next) {
     try {
         const parent = await getParentProfile(req.user.id);

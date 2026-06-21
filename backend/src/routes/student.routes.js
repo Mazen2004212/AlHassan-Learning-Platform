@@ -1,22 +1,28 @@
 import { Router } from "express";
 import multer from "multer";
 import path from "path";
+import fs from "fs";
 import { authenticate } from "../middleware/auth.js";
 import { requireRole } from "../middleware/roles.js";
 import {
     getMyCourses, getAllCourses, getCourseDetail,
+    requestCoursePayment, confirmCardPayment,
     updateVideoProgress, getMyProgress,
     getMyAssignments, submitAssignment,
     addComment, getSessionComments,
     createAssistanceRequest, getMyRequests,
+    getMyPayments,
     getStudentDashboard,
 } from "../controllers/student.controller.js";
 
 const router = Router();
 
 // Multer config for PDF uploads
+const uploadDir = path.join(process.cwd(), "src/uploads");
+fs.mkdirSync(uploadDir, { recursive: true });
+
 const storage = multer.diskStorage({
-    destination: (req, file, cb) => cb(null, path.join(process.cwd(), "src/uploads")),
+    destination: (req, file, cb) => cb(null, uploadDir),
     filename: (req, file, cb) => cb(null, `${Date.now()}-${file.originalname}`),
 });
 
@@ -38,6 +44,7 @@ router.get("/dashboard", getStudentDashboard);
 // Courses
 router.get("/courses", getAllCourses);
 router.get("/my-courses", getMyCourses);
+router.post("/courses/:id/payments", requestCoursePayment);
 router.get("/courses/:id", getCourseDetail);
 
 // Video Progress
@@ -55,5 +62,9 @@ router.get("/sessions/:sessionId/comments", getSessionComments);
 // Assistance Requests
 router.post("/assistance-requests", createAssistanceRequest);
 router.get("/assistance-requests", getMyRequests);
+
+// Payments
+router.get("/payments", getMyPayments);
+router.put("/payments/:id/confirm-card", confirmCardPayment);
 
 export default router;

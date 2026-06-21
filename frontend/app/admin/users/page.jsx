@@ -14,7 +14,7 @@ export default function AdminUsersPage() {
     const [showModal, setShowModal] = useState(false);
     const [filter, setFilter] = useState("");
     const [search, setSearch] = useState("");
-    const [form, setForm] = useState({ name: "", email: "", password: "", role: "STUDENT" });
+    const [form, setForm] = useState({ name: "", email: "", password: "", role: "STUDENT", parentId: "" });
     const [err, setErr] = useState("");
     const [saving, setSaving] = useState(false);
 
@@ -40,7 +40,7 @@ export default function AdminUsersPage() {
         try {
             await api.post("/admin/users", form);
             setShowModal(false);
-            setForm({ name: "", email: "", password: "", role: "STUDENT" });
+            setForm({ name: "", email: "", password: "", role: "STUDENT", parentId: "" });
             fetchUsers();
         } catch (e) {
             setErr(e?.response?.data?.message || "Failed to create user");
@@ -61,6 +61,7 @@ export default function AdminUsersPage() {
         if (search && !u.name.toLowerCase().includes(search.toLowerCase()) && !u.email.toLowerCase().includes(search.toLowerCase())) return false;
         return true;
     });
+    const parents = users.filter((u) => u.role === "PARENT" && u.parentProfile?.id);
 
     return (
         <div className="layout">
@@ -113,7 +114,16 @@ export default function AdminUsersPage() {
                             <div className="form-group"><label className="form-label">Full Name</label><input className="form-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></div>
                             <div className="form-group"><label className="form-label">Email</label><input className="form-input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></div>
                             <div className="form-group"><label className="form-label">Password</label><input className="form-input" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required minLength={6} /></div>
-                            <div className="form-group"><label className="form-label">Role</label><select className="form-select" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}><option value="STUDENT">Student</option><option value="PARENT">Parent</option></select></div>
+                            <div className="form-group"><label className="form-label">Role</label><select className="form-select" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value, parentId: "" })}><option value="STUDENT">Student</option><option value="PARENT">Parent</option></select></div>
+                            {form.role === "STUDENT" && (
+                                <div className="form-group">
+                                    <label className="form-label">Linked Parent</label>
+                                    <select className="form-select" value={form.parentId} onChange={(e) => setForm({ ...form, parentId: e.target.value })}>
+                                        <option value="">No parent yet</option>
+                                        {parents.map((p) => <option key={p.id} value={p.parentProfile.id}>{p.name} - {p.email}</option>)}
+                                    </select>
+                                </div>
+                            )}
                             {err && <div className="alert alert-error">{err}</div>}
                             <div style={{ display: "flex", gap: 12, justifyContent: "flex-end" }}>
                                 <button type="button" className="btn btn-secondary" onClick={() => setShowModal(false)}>Cancel</button>

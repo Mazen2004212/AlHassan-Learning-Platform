@@ -8,6 +8,17 @@ async function getStudentProfile(userId) {
     return prisma.studentProfile.findUnique({ where: { userId } });
 }
 
+async function hasCourseAccess(userId, courseId) {
+    const course = await prisma.course.findUnique({ where: { id: courseId }, select: { price: true } });
+    if (!course) return false;
+    if (!course.price || course.price <= 0) return true;
+
+    const subscription = await prisma.subscription.findUnique({
+        where: { userId_courseId: { userId, courseId } },
+    });
+    return subscription?.status === "ACTIVE";
+}
+
 // ─── MY COURSES ───────────────────────────────────────────────
 export async function getMyCourses(req, res, next) {
     try {
@@ -36,10 +47,30 @@ export async function getMyCourses(req, res, next) {
 export async function getAllCourses(req, res, next) {
     try {
         const courses = await prisma.course.findMany({
-            include: { _count: { select: { sessions: true, assignments: true } } },
+            include: {
+                _count: { select: { sessions: true, assignments: true } },
+                subscriptions: {
+                    where: { userId: req.user.id, status: "ACTIVE" },
+                    select: { id: true },
+                },
+                payments: {
+                    where: { userId: req.user.id },
+                    orderBy: { createdAt: "desc" },
+                    take: 1,
+                    select: { id: true, method: true, status: true, createdAt: true },
+                },
+            },
             orderBy: { createdAt: "desc" },
         });
-        return res.json({ courses });
+        return res.json({
+            courses: courses.map((course) => ({
+                ...course,
+                hasAccess: !course.price || course.price <= 0 || course.subscriptions.length > 0,
+                latestPayment: course.payments[0] || null,
+                subscriptions: undefined,
+                payments: undefined,
+            })),
+        });
     } catch (err) {
         next(err);
     }
@@ -47,16 +78,127 @@ export async function getAllCourses(req, res, next) {
 
 export async function getCourseDetail(req, res, next) {
     try {
+        const canAccess = await hasCourseAccess(req.user.id, req.params.id);
         const course = await prisma.course.findUnique({
             where: { id: req.params.id },
-            include: {
+            include: canAccess ? {
                 sessions: { orderBy: { createdAt: "asc" } },
                 assignments: { orderBy: { createdAt: "desc" } },
                 liveSessions: { orderBy: { scheduledAt: "asc" } },
-            },
+            } : undefined,
         });
         if (!course) return res.status(404).json({ message: "Course not found" });
-        return res.json({ course });
+        if (!canAccess) {
+            return res.status(403).json({
+                message: "Payment required before accessing this course",
+                course: { id: course.id, title: course.title, description: course.description, price: course.price },
+            });
+        }
+        return res.json({ course, hasAccess: true });
+    } catch (err) {
+        next(err);
+    }
+}
+
+export async function requestCoursePayment(req, res, next) {
+    try {
+        const { method } = z.object({
+            method: z.enum(["CARD", "CASH"]),
+        }).parse(req.body);
+
+        const course = await prisma.course.findUnique({ where: { id: req.params.id } });
+        if (!course) return res.status(404).json({ message: "Course not found" });
+
+        const existingSubscription = await prisma.subscription.findUnique({
+            where: { userId_courseId: { userId: req.user.id, courseId: course.id } },
+        });
+        if (existingSubscription?.status === "ACTIVE") {
+            return res.json({ message: "Course already unlocked", status: "ACTIVE" });
+        }
+
+        if (!course.price || course.price <= 0) {
+            const subscription = await prisma.subscription.upsert({
+                where: { userId_courseId: { userId: req.user.id, courseId: course.id } },
+                update: { status: "ACTIVE" },
+                create: { userId: req.user.id, courseId: course.id, status: "ACTIVE" },
+            });
+            return res.status(201).json({ message: "Free course unlocked", status: "ACTIVE", subscription });
+        }
+
+        const pendingPayment = await prisma.payment.findFirst({
+            where: { userId: req.user.id, courseId: course.id, method, status: "PENDING" },
+        });
+        if (pendingPayment) {
+            return res.json({
+                message: method === "CARD" ? "Card payment is waiting for bank confirmation" : "Cash payment is already under admin review",
+                status: "PENDING",
+                payment: pendingPayment,
+                checkoutUrl: method === "CARD" ? `/student/payments/${pendingPayment.id}/checkout` : undefined,
+            });
+        }
+
+        const payment = await prisma.payment.create({
+            data: {
+                userId: req.user.id,
+                courseId: course.id,
+                amount: course.price,
+                method,
+                status: "PENDING",
+            },
+        });
+
+        if (method === "CARD") {
+            return res.status(201).json({
+                message: "Card payment created. Continue to bank confirmation.",
+                status: "PENDING",
+                payment,
+                checkoutUrl: `/student/payments/${payment.id}/checkout`,
+            });
+        }
+
+        return res.status(201).json({ message: "Cash payment submitted for admin review", status: "PENDING", payment });
+    } catch (err) {
+        next(err);
+    }
+}
+
+export async function confirmCardPayment(req, res, next) {
+    try {
+        const payment = await prisma.payment.findFirst({
+            where: {
+                id: req.params.id,
+                userId: req.user.id,
+                method: "CARD",
+                status: "PENDING",
+            },
+            include: { course: { select: { title: true } } },
+        });
+
+        if (!payment) {
+            return res.status(404).json({ message: "Pending card payment not found" });
+        }
+
+        const paidPayment = await prisma.payment.update({
+            where: { id: payment.id },
+            data: { status: "PAID" },
+            include: { course: { select: { title: true } } },
+        });
+
+        let subscription = null;
+        if (paidPayment.courseId) {
+            subscription = await prisma.subscription.upsert({
+                where: { userId_courseId: { userId: req.user.id, courseId: paidPayment.courseId } },
+                update: { status: "ACTIVE" },
+                create: { userId: req.user.id, courseId: paidPayment.courseId, status: "ACTIVE" },
+            });
+        }
+
+        return res.json({
+            message: "Bank confirmed payment. Course unlocked.",
+            status: "ACTIVE",
+            payment: paidPayment,
+            subscription,
+        });
     } catch (err) {
         next(err);
     }
@@ -71,6 +213,14 @@ export async function updateVideoProgress(req, res, next) {
 
         const profile = await getStudentProfile(req.user.id);
         if (!profile) return res.status(404).json({ message: "Student profile not found" });
+
+        const session = await prisma.recordedSession.findUnique({
+            where: { id: req.params.sessionId },
+            select: { courseId: true },
+        });
+        if (!session || !(await hasCourseAccess(req.user.id, session.courseId))) {
+            return res.status(403).json({ message: "Payment required before tracking this session" });
+        }
 
         const progress = await prisma.videoProgress.upsert({
             where: {
@@ -168,6 +318,14 @@ export async function addComment(req, res, next) {
         const profile = await getStudentProfile(req.user.id);
         if (!profile) return res.status(404).json({ message: "Student profile not found" });
 
+        const session = await prisma.recordedSession.findUnique({
+            where: { id: req.params.sessionId },
+            select: { courseId: true },
+        });
+        if (!session || !(await hasCourseAccess(req.user.id, session.courseId))) {
+            return res.status(403).json({ message: "Payment required before commenting on this session" });
+        }
+
         const comment = await prisma.comment.create({
             data: {
                 studentId: profile.id,
@@ -183,6 +341,14 @@ export async function addComment(req, res, next) {
 
 export async function getSessionComments(req, res, next) {
     try {
+        const session = await prisma.recordedSession.findUnique({
+            where: { id: req.params.sessionId },
+            select: { courseId: true },
+        });
+        if (!session || !(await hasCourseAccess(req.user.id, session.courseId))) {
+            return res.status(403).json({ message: "Payment required before viewing comments" });
+        }
+
         const comments = await prisma.comment.findMany({
             where: { sessionId: req.params.sessionId },
             include: { student: { include: { user: { select: { name: true } } } } },
@@ -230,6 +396,19 @@ export async function getMyRequests(req, res, next) {
 }
 
 // ─── STUDENT DASHBOARD ───────────────────────────────────────
+export async function getMyPayments(req, res, next) {
+    try {
+        const payments = await prisma.payment.findMany({
+            where: { userId: req.user.id },
+            include: { course: { select: { title: true } } },
+            orderBy: { createdAt: "desc" },
+        });
+        return res.json({ payments });
+    } catch (err) {
+        next(err);
+    }
+}
+
 export async function getStudentDashboard(req, res, next) {
     try {
         const profile = await getStudentProfile(req.user.id);

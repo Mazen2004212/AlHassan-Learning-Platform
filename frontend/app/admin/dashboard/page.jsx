@@ -27,13 +27,13 @@ export default function AdminDashboard() {
 
     const statCards = stats
         ? [
-            { label: "Total Students", value: stats.students, icon: "🎓", color: "#6C5CE7" },
-            { label: "Total Parents", value: stats.parents, icon: "👨‍👩‍👧", color: "#00CEC9" },
-            { label: "Courses", value: stats.courses, icon: "📚", color: "#FD79A8" },
-            { label: "Assignments", value: stats.assignments, icon: "📝", color: "#FDCB6E" },
-            { label: "Submissions", value: stats.submissions, icon: "📄", color: "#00B894" },
-            { label: "Revenue", value: `${stats.totalRevenue} EGP`, icon: "💰", color: "#E17055" },
-            { label: "Help Requests", value: stats.pendingRequests, icon: "🆘", color: "#A29BFE" },
+            { label: "Total Students", value: stats.students, icon: "ST", color: "#285474" },
+            { label: "Total Parents", value: stats.parents, icon: "PR", color: "#858585" },
+            { label: "Courses", value: stats.courses, icon: "CO", color: "#285474" },
+            { label: "Assignments", value: stats.assignments, icon: "AS", color: "#903311" },
+            { label: "Submissions", value: stats.submissions, icon: "SB", color: "#858585" },
+            { label: "Revenue", value: `${stats.totalRevenue} EGP`, icon: "EG", color: "#903311" },
+            { label: "Help Requests", value: stats.pendingRequests, icon: "HP", color: "#285474" },
         ]
         : [];
 
@@ -43,15 +43,17 @@ export default function AdminDashboard() {
             <main className="main-content">
                 <div className="page-header">
                     <div>
-                        <h1 className="page-title">Dashboard</h1>
-                        <p className="page-subtitle">Welcome back, {user.name} 👋</p>
+                        <div className="section-eyebrow">Student Analytics</div>
+                        <h1 className="page-title">Learning Command Center</h1>
+                        <p className="page-subtitle">Welcome back, {user.name}. Monitor courses, payments, and student performance.</p>
                     </div>
+                    <button className="btn btn-secondary" onClick={() => router.push("/admin/reports")}>Export Ledger</button>
                 </div>
 
                 {loading ? (
                     <div className="stats-grid">
                         {[...Array(6)].map((_, i) => (
-                            <div key={i} className="stat-card animate-pulse" style={{ height: 120 }} />
+                            <div key={i} className="stat-card animate-pulse" style={{ height: 156 }} />
                         ))}
                     </div>
                 ) : (
@@ -60,7 +62,7 @@ export default function AdminDashboard() {
                             <div key={card.label} className="stat-card">
                                 <div
                                     className="stat-icon"
-                                    style={{ background: `${card.color}20`, fontSize: 22 }}
+                                    style={{ background: `${card.color}18`, color: card.color, fontSize: 13, fontWeight: 800 }}
                                 >
                                     {card.icon}
                                 </div>
@@ -71,14 +73,22 @@ export default function AdminDashboard() {
                     </div>
                 )}
 
+                <div className="insight-band">
+                    <div>
+                        <h3 style={{ margin: "0 0 8px", fontSize: 22, fontWeight: 800 }}>Performance Workflow</h3>
+                        <p style={{ margin: 0, color: "var(--text-secondary)" }}>Create content, approve payments, review submissions, and keep parents updated from one place.</p>
+                    </div>
+                    <button className="btn btn-primary" onClick={() => router.push("/admin/payments")}>Review Payments</button>
+                </div>
+
                 <div className="glass-card">
-                    <h3 style={{ marginBottom: 16, fontSize: 18, fontWeight: 600 }}>Quick Actions</h3>
+                    <h3 style={{ marginBottom: 16, fontSize: 18, fontWeight: 700 }}>Quick Actions</h3>
                     <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                        <button className="btn btn-primary" onClick={() => router.push("/admin/users")}>👥 Manage Users</button>
-                        <button className="btn btn-primary" onClick={() => router.push("/admin/courses")}>📚 Manage Courses</button>
-                        <button className="btn btn-primary" onClick={() => router.push("/admin/assignments")}>📝 Assignments</button>
-                        <button className="btn btn-secondary" onClick={() => router.push("/admin/reports")}>📋 View Reports</button>
-                        <button className="btn btn-secondary" onClick={() => router.push("/admin/payments")}>💳 Payments</button>
+                        <button className="btn btn-primary" onClick={() => router.push("/admin/users")}>Manage Users</button>
+                        <button className="btn btn-primary" onClick={() => router.push("/admin/courses")}>Manage Courses</button>
+                        <button className="btn btn-primary" onClick={() => router.push("/admin/assignments")}>Assignments</button>
+                        <button className="btn btn-secondary" onClick={() => router.push("/admin/reports")}>View Reports</button>
+                        <button className="btn btn-secondary" onClick={() => router.push("/admin/payments")}>Payments</button>
                     </div>
                 </div>
             </main>

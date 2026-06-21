@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { getUser } from "../../../../src/lib/auth";
 import { api } from "../../../../src/lib/api";
@@ -14,22 +14,26 @@ export default function CourseDetailPage() {
     const [commentText, setCommentText] = useState("");
     const [comments, setComments] = useState({});
     const [activeSession, setActiveSession] = useState(null);
+    const [lockedCourse, setLockedCourse] = useState(null);
+
+    const fetchCourse = useCallback(async () => {
+        setLoading(true);
+        try {
+            const res = await api.get(`/student/courses/${params.id}`);
+            setCourse(res.data.course);
+            setLockedCourse(null);
+            if (res.data.course.sessions?.length > 0) setActiveSession(res.data.course.sessions[0]);
+        } catch (e) {
+            if (e?.response?.status === 403) setLockedCourse(e.response.data.course);
+        }
+        setLoading(false);
+    }, [params.id]);
 
     useEffect(() => {
         const u = getUser();
         if (!u || u.role !== "STUDENT") return router.replace("/login");
         fetchCourse();
-    }, [router, params.id]);
-
-    async function fetchCourse() {
-        setLoading(true);
-        try {
-            const res = await api.get(`/student/courses/${params.id}`);
-            setCourse(res.data.course);
-            if (res.data.course.sessions?.length > 0) setActiveSession(res.data.course.sessions[0]);
-        } catch { }
-        setLoading(false);
-    }
+    }, [fetchCourse, router]);
 
     async function loadComments(sessionId) {
         try { const res = await api.get(`/student/sessions/${sessionId}/comments`); setComments((prev) => ({ ...prev, [sessionId]: res.data.comments })); } catch { }
@@ -47,7 +51,25 @@ export default function CourseDetailPage() {
     useEffect(() => { if (activeSession) loadComments(activeSession.id); }, [activeSession]);
 
     if (loading) return <div className="layout"><Sidebar role="STUDENT" /><main className="main-content"><div className="animate-pulse" style={{ height: 400 }} /></main></div>;
+    if (lockedCourse) return (
+        <div className="layout">
+            <Sidebar role="STUDENT" />
+            <main className="main-content">
+                <button className="btn btn-secondary btn-sm" onClick={() => router.push("/student/courses")} style={{ marginBottom: 16 }}>Back to courses</button>
+                <div className="glass-card">
+                    <h1 className="page-title" style={{ marginTop: 0 }}>{lockedCourse.title}</h1>
+                    {lockedCourse.description && <p style={{ color: "var(--text-secondary)" }}>{lockedCourse.description}</p>}
+                    <div className="alert alert-error">Payment is required before accessing this course content.</div>
+                    <button className="btn btn-primary" onClick={() => router.push("/student/courses")}>Choose Payment Method</button>
+                </div>
+            </main>
+        </div>
+    );
     if (!course) return <div className="layout"><Sidebar role="STUDENT" /><main className="main-content"><div className="empty-state"><p>Course not found</p></div></main></div>;
+
+    const videoSrc = activeSession?.videoUrl?.startsWith("/uploads")
+        ? `http://localhost:4000${activeSession.videoUrl}`
+        : activeSession?.videoUrl;
 
     return (
         <div className="layout">
@@ -62,8 +84,14 @@ export default function CourseDetailPage() {
                         {activeSession ? (
                             <div className="glass-card">
                                 <h3 style={{ margin: 0, fontSize: 18, fontWeight: 600, marginBottom: 12 }}>📹 {activeSession.title}</h3>
-                                <div style={{ background: "var(--bg-input)", borderRadius: 12, padding: 40, textAlign: "center", marginBottom: 16 }}>
-                                    <p style={{ color: "var(--text-muted)" }}>Video: <a href={activeSession.videoUrl} target="_blank" rel="noopener" style={{ color: "var(--primary-light)" }}>{activeSession.videoUrl}</a></p>
+                                <div style={{ background: "var(--bg-input)", borderRadius: 12, padding: activeSession.videoUrl?.startsWith("/uploads") ? 0 : 40, textAlign: "center", marginBottom: 16, overflow: "hidden" }}>
+                                    {activeSession.videoUrl?.startsWith("/uploads") ? (
+                                        <video controls src={videoSrc} style={{ width: "100%", display: "block", maxHeight: 520, background: "#000000" }}>
+                                            Your browser does not support video playback.
+                                        </video>
+                                    ) : (
+                                        <p style={{ color: "var(--text-muted)" }}>Video: <a href={videoSrc} target="_blank" rel="noopener" style={{ color: "var(--primary-light)" }}>{videoSrc}</a></p>
+                                    )}
                                     {activeSession.durationSeconds && <p style={{ fontSize: 13, color: "var(--text-muted)" }}>Duration: {Math.floor(activeSession.durationSeconds / 60)} min</p>}
                                 </div>
                                 <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>

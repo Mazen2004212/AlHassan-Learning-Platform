@@ -63,6 +63,7 @@ model Course {
   assignments   Assignment[]
   liveSessions  LiveSession[]
   subscriptions Subscription[]
+  payments      Payment[]
 }
 
 model RecordedSession {
@@ -139,6 +140,8 @@ model Payment {
   id     String @id @default(cuid())
   userId String
   user   User   @relation(fields: [userId], references: [id])
+  courseId String?
+  course   Course? @relation(fields: [courseId], references: [id], onDelete: SetNull)
 
   amount    Int
   status    String   @default("PENDING") // "PAID", "PENDING", "FAILED"
@@ -190,7 +193,7 @@ model Subscription {
   endDate   DateTime?
 
   user   User   @relation(fields: [userId], references: [id])
-  course Course @relation(fields: [courseId], references: [id])
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
   @@unique([userId, courseId])
 }

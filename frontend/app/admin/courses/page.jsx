@@ -14,7 +14,7 @@ export default function AdminCoursesPage() {
     const [showModal, setShowModal] = useState(false);
     const [showSessionModal, setShowSessionModal] = useState(null);
     const [form, setForm] = useState({ title: "", description: "", price: "" });
-    const [sessionForm, setSessionForm] = useState({ title: "", videoUrl: "", durationSeconds: "" });
+    const [sessionForm, setSessionForm] = useState({ title: "", sourceType: "link", videoUrl: "", videoFile: null, durationSeconds: "" });
     const [err, setErr] = useState("");
     const [saving, setSaving] = useState(false);
 
@@ -42,15 +42,33 @@ export default function AdminCoursesPage() {
     async function handleAddSession(e) {
         e.preventDefault(); setErr(""); setSaving(true);
         try {
-            await api.post(`/admin/courses/${showSessionModal}/sessions`, { title: sessionForm.title, videoUrl: sessionForm.videoUrl, durationSeconds: sessionForm.durationSeconds ? parseInt(sessionForm.durationSeconds) : undefined });
-            setShowSessionModal(null); setSessionForm({ title: "", videoUrl: "", durationSeconds: "" }); fetchCourses();
+            const formData = new FormData();
+            formData.append("title", sessionForm.title);
+            if (sessionForm.durationSeconds) formData.append("durationSeconds", sessionForm.durationSeconds);
+            if (sessionForm.sourceType === "upload") {
+                if (!sessionForm.videoFile) throw new Error("Please select a video file");
+                formData.append("video", sessionForm.videoFile);
+            } else {
+                formData.append("videoUrl", sessionForm.videoUrl);
+            }
+
+            await api.post(`/admin/courses/${showSessionModal}/sessions`, formData, {
+                headers: { "Content-Type": "multipart/form-data" },
+            });
+            setShowSessionModal(null); setSessionForm({ title: "", sourceType: "link", videoUrl: "", videoFile: null, durationSeconds: "" }); fetchCourses();
         } catch (e) { setErr(e?.response?.data?.message || "Failed to add session"); }
         setSaving(false);
     }
 
     async function handleDelete(id) {
         if (!confirm("Delete this course and all its sessions?")) return;
-        try { await api.delete(`/admin/courses/${id}`); fetchCourses(); } catch { }
+        setErr("");
+        try {
+            await api.delete(`/admin/courses/${id}`);
+            fetchCourses();
+        } catch (e) {
+            setErr(e?.response?.data?.message || "Failed to delete course");
+        }
     }
 
     return (
@@ -61,6 +79,7 @@ export default function AdminCoursesPage() {
                     <div><h1 className="page-title">Courses</h1><p className="page-subtitle">Manage courses and recorded sessions</p></div>
                     <button className="btn btn-primary" onClick={() => setShowModal(true)}>+ Add Course</button>
                 </div>
+                {err && <div className="alert alert-error">{err}</div>}
 
                 {loading ? (
                     <div className="stats-grid">{[...Array(4)].map((_, i) => <div key={i} className="stat-card animate-pulse" style={{ height: 180 }} />)}</div>
@@ -105,7 +124,18 @@ export default function AdminCoursesPage() {
                     <Modal title="Add Recorded Session" onClose={() => setShowSessionModal(null)}>
                         <form onSubmit={handleAddSession}>
                             <div className="form-group"><label className="form-label">Session Title</label><input className="form-input" value={sessionForm.title} onChange={(e) => setSessionForm({ ...sessionForm, title: e.target.value })} required /></div>
-                            <div className="form-group"><label className="form-label">Video URL</label><input className="form-input" type="url" value={sessionForm.videoUrl} onChange={(e) => setSessionForm({ ...sessionForm, videoUrl: e.target.value })} required placeholder="https://youtube.com/..." /></div>
+                            <div className="form-group">
+                                <label className="form-label">Video Source</label>
+                                <div style={{ display: "flex", gap: 8 }}>
+                                    <button type="button" className={`btn ${sessionForm.sourceType === "link" ? "btn-primary" : "btn-secondary"}`} onClick={() => setSessionForm({ ...sessionForm, sourceType: "link", videoFile: null })}>External Link</button>
+                                    <button type="button" className={`btn ${sessionForm.sourceType === "upload" ? "btn-primary" : "btn-secondary"}`} onClick={() => setSessionForm({ ...sessionForm, sourceType: "upload", videoUrl: "" })}>Upload Video</button>
+                                </div>
+                            </div>
+                            {sessionForm.sourceType === "link" ? (
+                                <div className="form-group"><label className="form-label">Video URL</label><input className="form-input" type="url" value={sessionForm.videoUrl} onChange={(e) => setSessionForm({ ...sessionForm, videoUrl: e.target.value })} required placeholder="YouTube, Drive, Vimeo, or any video link" /></div>
+                            ) : (
+                                <div className="form-group"><label className="form-label">Video File</label><input className="form-input" type="file" accept="video/*" onChange={(e) => setSessionForm({ ...sessionForm, videoFile: e.target.files?.[0] || null })} required /></div>
+                            )}
                             <div className="form-group"><label className="form-label">Duration (seconds)</label><input className="form-input" type="number" value={sessionForm.durationSeconds} onChange={(e) => setSessionForm({ ...sessionForm, durationSeconds: e.target.value })} placeholder="e.g. 3600" /></div>
                             {err && <div className="alert alert-error">{err}</div>}
                             <div style={{ display: "flex", gap: 12, justifyContent: "flex-end" }}><button type="button" className="btn btn-secondary" onClick={() => setShowSessionModal(null)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={saving}>{saving ? "Adding..." : "Add Session"}</button></div>

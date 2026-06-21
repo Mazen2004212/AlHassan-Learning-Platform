@@ -26,8 +26,8 @@ const createCourseSchema = z.object({
 
 const addSessionSchema = z.object({
     title: z.string().min(2),
-    videoUrl: z.string().url(),
-    durationSeconds: z.number().int().min(0).optional(),
+    videoUrl: z.string().url().optional(),
+    durationSeconds: z.coerce.number().int().min(0).optional(),
 });
 
 const createAssignmentSchema = z.object({
@@ -90,7 +90,15 @@ export async function listUsers(req, res, next) {
         const where = role ? { role } : {};
         const users = await prisma.user.findMany({
             where,
-            select: { id: true, name: true, email: true, role: true, createdAt: true },
+            select: {
+                id: true,
+                name: true,
+                email: true,
+                role: true,
+                createdAt: true,
+                studentProfile: { select: { id: true, parentId: true } },
+                parentProfile: { select: { id: true } },
+            },
             orderBy: { createdAt: "desc" },
         });
         return res.json({ users });
@@ -199,8 +207,19 @@ export async function deleteCourse(req, res, next) {
 export async function addSession(req, res, next) {
     try {
         const data = addSessionSchema.parse(req.body);
+        const videoUrl = req.file ? `/uploads/videos/${req.file.filename}` : data.videoUrl;
+
+        if (!videoUrl) {
+            return res.status(400).json({ message: "Provide a video link or upload a video file" });
+        }
+
         const session = await prisma.recordedSession.create({
-            data: { ...data, courseId: req.params.courseId },
+            data: {
+                title: data.title,
+                videoUrl,
+                durationSeconds: data.durationSeconds,
+                courseId: req.params.courseId,
+            },
         });
         return res.status(201).json({ session });
     } catch (err) {
@@ -324,7 +343,10 @@ export async function listReports(req, res, next) {
 export async function listPayments(req, res, next) {
     try {
         const payments = await prisma.payment.findMany({
-            include: { user: { select: { name: true, email: true } } },
+            include: {
+                user: { select: { name: true, email: true } },
+                course: { select: { title: true, price: true } },
+            },
             orderBy: { createdAt: "desc" },
         });
         return res.json({ payments });
@@ -337,13 +359,135 @@ export async function createPayment(req, res, next) {
     try {
         const data = z.object({
             userId: z.string(),
+            courseId: z.string().optional(),
             amount: z.number().int().min(0),
             method: z.string().optional(),
             status: z.enum(["PAID", "PENDING", "FAILED"]).optional(),
         }).parse(req.body);
 
         const payment = await prisma.payment.create({ data });
+        if (payment.status === "PAID" && payment.courseId) {
+            await prisma.subscription.upsert({
+                where: { userId_courseId: { userId: payment.userId, courseId: payment.courseId } },
+                update: { status: "ACTIVE" },
+                create: { userId: payment.userId, courseId: payment.courseId, status: "ACTIVE" },
+            });
+        }
         return res.status(201).json({ payment });
+    } catch (err) {
+        next(err);
+    }
+}
+
+export async function approvePayment(req, res, next) {
+    try {
+        const payment = await prisma.payment.update({
+            where: { id: req.params.id },
+            data: { status: "PAID" },
+            include: {
+                user: { select: { name: true, email: true } },
+                course: { select: { title: true } },
+            },
+        });
+
+        if (payment.courseId) {
+            await prisma.subscription.upsert({
+                where: { userId_courseId: { userId: payment.userId, courseId: payment.courseId } },
+                update: { status: "ACTIVE" },
+                create: { userId: payment.userId, courseId: payment.courseId, status: "ACTIVE" },
+            });
+        }
+
+        return res.json({ payment, message: "Payment approved and course access unlocked" });
+    } catch (err) {
+        next(err);
+    }
+}
+
+export async function rejectPayment(req, res, next) {
+    try {
+        const payment = await prisma.payment.update({
+            where: { id: req.params.id },
+            data: { status: "FAILED" },
+        });
+        return res.json({ payment, message: "Payment rejected" });
+    } catch (err) {
+        next(err);
+    }
+}
+
+export async function createSubscription(req, res, next) {
+    try {
+        const data = z.object({
+            userId: z.string(),
+            courseId: z.string(),
+            status: z.enum(["ACTIVE", "EXPIRED", "CANCELLED"]).optional(),
+            endDate: z.string().datetime().optional(),
+        }).parse(req.body);
+
+        const subscription = await prisma.subscription.upsert({
+            where: { userId_courseId: { userId: data.userId, courseId: data.courseId } },
+            update: {
+                status: data.status || "ACTIVE",
+                endDate: data.endDate ? new Date(data.endDate) : null,
+            },
+            create: {
+                userId: data.userId,
+                courseId: data.courseId,
+                status: data.status || "ACTIVE",
+                endDate: data.endDate ? new Date(data.endDate) : undefined,
+            },
+            include: {
+                user: { select: { name: true, email: true } },
+                course: { select: { title: true } },
+            },
+        });
+
+        return res.status(201).json({ subscription });
+    } catch (err) {
+        next(err);
+    }
+}
+
+export async function listSubscriptions(req, res, next) {
+    try {
+        const subscriptions = await prisma.subscription.findMany({
+            include: {
+                user: { select: { name: true, email: true, role: true } },
+                course: { select: { title: true, price: true } },
+            },
+            orderBy: { startDate: "desc" },
+        });
+        return res.json({ subscriptions });
+    } catch (err) {
+        next(err);
+    }
+}
+
+export async function updateSubscription(req, res, next) {
+    try {
+        const data = z.object({
+            status: z.enum(["ACTIVE", "EXPIRED", "CANCELLED"]),
+            endDate: z.string().datetime().optional().nullable(),
+        }).parse(req.body);
+
+        const subscription = await prisma.subscription.update({
+            where: { id: req.params.id },
+            data: {
+                status: data.status,
+                endDate: data.endDate ? new Date(data.endDate) : null,
+            },
+        });
+        return res.json({ subscription });
+    } catch (err) {
+        next(err);
+    }
+}
+
+export async function deleteSubscription(req, res, next) {
+    try {
+        await prisma.subscription.delete({ where: { id: req.params.id } });
+        return res.json({ message: "Subscription deleted" });
     } catch (err) {
         next(err);
     }
@@ -367,6 +511,38 @@ export async function listLiveSessions(req, res, next) {
             orderBy: { scheduledAt: "desc" },
         });
         return res.json({ sessions });
+    } catch (err) {
+        next(err);
+    }
+}
+
+export async function updateLiveSession(req, res, next) {
+    try {
+        const data = z.object({
+            title: z.string().min(2).optional(),
+            scheduledAt: z.string().datetime().optional(),
+            meetingUrl: z.string().url().optional().nullable(),
+            status: z.enum(["SCHEDULED", "LIVE", "COMPLETED"]).optional(),
+        }).parse(req.body);
+
+        const session = await prisma.liveSession.update({
+            where: { id: req.params.id },
+            data: {
+                ...data,
+                scheduledAt: data.scheduledAt ? new Date(data.scheduledAt) : undefined,
+                meetingUrl: data.meetingUrl || undefined,
+            },
+        });
+        return res.json({ session });
+    } catch (err) {
+        next(err);
+    }
+}
+
+export async function deleteLiveSession(req, res, next) {
+    try {
+        await prisma.liveSession.delete({ where: { id: req.params.id } });
+        return res.json({ message: "Live session deleted" });
     } catch (err) {
         next(err);
     }
